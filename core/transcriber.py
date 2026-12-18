@@ -1,22 +1,15 @@
-
-
 import os
+import tempfile
 import requests
-import yt_dlp
 import whisper
-
 from pydub import AudioSegment
 from dotenv import load_dotenv
 
 load_dotenv()
 
-DOWNLOAD_DIR = "downloads"
-os.makedirs(DOWNLOAD_DIR, exist_ok=True)
-
 WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small")
 _model = None
 
-SARVAM_API_KEY = os.getenv("SARVAM_API_KEY")
 SARVAM_STT_TRANSLATE_URL = "https://api.sarvam.ai/speech-to-text-translate"
 SARVAM_MODEL = os.getenv("SARVAM_STT_MODEL", "saaras:v2.5")
 SARVAM_PIECE_SECONDS = 25
@@ -24,83 +17,77 @@ SARVAM_PIECE_SECONDS = 25
 
 def load_model():
     global _model
-
     if _model is None:
-        print(f"Loading Whisper model: {WHISPER_MODEL}...")
-        _model = whisper.load_model(WHISPER_MODEL)
-
+        model_name = os.getenv("WHISPER_MODEL", WHISPER_MODEL)
+        print(f"Loading Whisper model: {model_name}...")
+        _model = whisper.load_model(model_name)
     return _model
 
 
-def download_youtube_audio(url: str) -> str:
-    output_path = os.path.join(DOWNLOAD_DIR, "%(title)s.%(ext)s")
+def transcribe_whisper(audio_path: str) -> str:
+    model = load_model()
+    result = model.transcribe(audio_path)
+    return result.get("text", "").strip()
 
-    ydl_opts = {
-        "format": "bestaudio/best",
-        "outtmpl": output_path,
-        "postprocessors": [
-            {
-                "key": "FFmpegExtractAudio",
-                "preferredcodec": "wav",
-                "preferredquality": "192",
-            }
-        ],
-        "quiet": True,
-    }
 
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        info = ydl.extract_info(url, download=True)
-        filename = (
-            ydl.prepare_filename(info)
-            .replace(".webm", ".wav")
-            .replace(".m4a", ".wav")
+def transcribe_sarvam(audio_path: str) -> str:
+    api_key = os.getenv("SARVAM_API_KEY")
+    if not api_key:
+        raise ValueError(
+            "SARVAM_API_KEY is not set. Please add it in the sidebar Settings or your .env file to use Hinglish transcription."
         )
 
-    return filename
+    audio = AudioSegment.from_file(audio_path)
+    piece_ms = SARVAM_PIECE_SECONDS * 1000
+    transcripts = []
+
+    for start in range(0, len(audio), piece_ms):
+        piece = audio[start : start + piece_ms]
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+            tmp_path = tmp.name
+
+        try:
+            piece.export(tmp_path, format="wav")
+            with open(tmp_path, "rb") as f:
+                response = requests.post(
+                    SARVAM_STT_TRANSLATE_URL,
+                    headers={"api-subscription-key": api_key},
+                    files={"file": ("audio.wav", f, "audio/wav")},
+                    data={"model": os.getenv("SARVAM_STT_MODEL", SARVAM_MODEL)},
+                    timeout=60,
+                )
+            if response.status_code != 200:
+                raise RuntimeError(
+                    f"Sarvam API error ({response.status_code}): {response.text}"
+                )
+            data = response.json()
+            text = data.get("transcript", "").strip()
+            if text:
+                transcripts.append(text)
+        finally:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+
+    return " ".join(transcripts)
 
 
-def convert_to_wav(input_path: str) -> str:
-    output_path = os.path.splitext(input_path)[0] + "_converted.wav"
+def transcribe_all(chunks: list, language: str = "english") -> str:
+    if not chunks:
+        raise ValueError("No audio chunks provided for transcription.")
 
-    audio = AudioSegment.from_file(input_path)
-    audio = audio.set_channels(1).set_frame_rate(16000)
+    lang = (language or "english").strip().lower()
+    parts = []
 
-    audio.export(output_path, format="wav")
+    for i, chunk_path in enumerate(chunks):
+        print(f"Transcribing chunk {i + 1}/{len(chunks)} ({lang})...")
+        if lang == "hinglish":
+            text = transcribe_sarvam(chunk_path)
+        else:
+            text = transcribe_whisper(chunk_path)
+        if text:
+            parts.append(text)
 
-    return output_path
-
-
-def chunk_audio(wav_path: str, chunk_minutes: int = 10) -> list:
-    audio = AudioSegment.from_wav(wav_path)
-
-    chunk_ms = chunk_minutes * 60 * 1000
-
-    chunks = []
-
-    for i, start in enumerate(range(0, len(audio), chunk_ms)):
-        chunk = audio[start:start + chunk_ms]
-
-        chunk_path = f"{wav_path}_chunk_{i}.wav"
-
-        chunk.export(chunk_path, format="wav")
-
-        chunks.append(chunk_path)
-
-    return chunks
-
-
-def process_input(source: str) -> list:
-    if source.startswith("http://") or source.startswith("https://"):
-        print("Detected YouTube URL. Downloading audio...")
-        wav_path = download_youtube_audio(source)
-    else:
-        print("Detected local file. Converting to WAV...")
-        wav_path = convert_to_wav(source)
-
-    print("Chunking audio...")
-
-    chunks = chunk_audio(wav_path)
-
-    print(f"Audio ready — {len(chunks)} chunk(s) created.")
-
-    return chunks
+    full_transcript = "\n".join(parts).strip()
+    if not full_transcript:
+        raise RuntimeError("Transcription returned empty text. Please check the audio source.")
+    return full_transcript

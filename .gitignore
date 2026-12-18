@@ -12,6 +12,7 @@ env/
 # Environment files
 .env
 .env.*
+!.env.example
 
 # Local downloads and media
 downloads/

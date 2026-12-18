@@ -8,7 +8,12 @@ import os
 
 
 def get_llm():
-    return ChatMistralAI(model = "mistral-small-latest", mistral_api_key = os.getenv("MISTRAL_API_KEY"),temperature=0.2)
+    api_key = os.getenv("MISTRAL_API_KEY")
+    if not api_key:
+        raise ValueError(
+            "MISTRAL_API_KEY is not set. Please add it in the sidebar Settings or your .env file."
+        )
+    return ChatMistralAI(model="mistral-small-latest", mistral_api_key=api_key, temperature=0.2)
 
 
 def build_chain(system_prompt : str):
