@@ -624,10 +624,10 @@ with st.sidebar:
             os.environ["SARVAM_API_KEY"] = sarvam_input.strip()
         os.environ["WHISPER_MODEL"] = whisper_choice
 
-    if os.getenv("MISTRAL_API_KEY"):
-        st.markdown('<span class="badge badge-green">● Mistral Connected</span>', unsafe_allow_html=True)
+    if os.getenv("MISTRAL_API_KEY") or os.getenv("SARVAM_API_KEY"):
+        st.markdown('<span class="badge badge-green">● LLM Connected</span>', unsafe_allow_html=True)
     else:
-        st.markdown('<span class="badge badge-amber">○ Mistral Key Missing (Demo Ready)</span>', unsafe_allow_html=True)
+        st.markdown('<span class="badge badge-amber">○ API Key Missing (Demo Ready)</span>', unsafe_allow_html=True)
 
     if st.session_state.pipeline_done:
         st.markdown("---")
@@ -661,8 +661,8 @@ if run_btn:
 
     if not has_input:
         st.error("Please provide a YouTube URL, upload an audio/video file, or paste a transcript.")
-    elif not os.getenv("MISTRAL_API_KEY"):
-        st.error("MISTRAL_API_KEY is missing. Add it in ⚙️ API & Model Settings in the sidebar, or click '✨ Try Sample Demo' below.")
+    elif not (os.getenv("MISTRAL_API_KEY") or os.getenv("SARVAM_API_KEY")):
+        st.error("API key is missing. Add MISTRAL_API_KEY or SARVAM_API_KEY in ⚙️ API & Model Settings in the sidebar, or click '✨ Try Sample Demo' below.")
     else:
         reset_session()
         saved_upload_path = None
@@ -875,7 +875,7 @@ else:
     _, demo_col, _ = st.columns([1.4, 1.2, 1.4])
     with demo_col:
         if st.button("✨ Try Sample Demo", use_container_width=True):
-            if os.getenv("MISTRAL_API_KEY"):
+            if os.getenv("MISTRAL_API_KEY") or os.getenv("SARVAM_API_KEY"):
                 try:
                     with st.status("⚙️ Analysing sample meeting…", expanded=True) as status:
                         run_text_pipeline(SAMPLE_TRANSCRIPT, status)

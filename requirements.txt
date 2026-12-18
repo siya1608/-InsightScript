@@ -4,6 +4,7 @@ yt-dlp>=2024.4.9
 pydub>=0.25.1
 openai-whisper>=20231117
 requests>=2.31.0
+sarvamai>=0.1.50
 langchain-core>=0.2.0
 langchain-mistralai>=0.1.0
 langchain-text-splitters>=0.2.0
